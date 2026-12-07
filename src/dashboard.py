@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 from streamlit_webrtc import WebRtcMode, webrtc_streamer
+from plotly.subplots import make_subplots
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -285,14 +287,181 @@ def render_session_brief() -> None:
         "Observed span", format_duration(metrics["duration_seconds"])
     )
 
-    distribution = pd.DataFrame.from_dict(
-        metrics["distribution"], orient="index", columns=["Share (%)"]
+    chart_columns = st.columns(2)
+    with chart_columns[0]:
+        st.caption("Load distribution")
+        distribution_figure = go.Figure(
+            go.Pie(
+                labels=["Low", "Medium", "High"],
+                values=[
+                    metrics["distribution"][label]
+                    for label in ("Low", "Medium", "High")
+                ],
+                hole=0.58,
+                sort=False,
+                marker={
+                    "colors": [
+                        LOAD_STYLE[label][1] for label in ("Low", "Medium", "High")
+                    ]
+                },
+                textinfo="label+percent",
+                hovertemplate="%{label}: %{value:.1f}%<extra></extra>",
+            )
+        )
+        distribution_figure.update_layout(
+            height=300,
+            margin={"t": 12, "b": 12, "l": 12, "r": 12},
+            showlegend=False,
+            annotations=[
+                {
+                    "text": f"{metrics['sample_count']}<br>samples",
+                    "x": 0.5,
+                    "y": 0.5,
+                    "showarrow": False,
+                    "font": {"size": 17},
+                }
+            ],
+        )
+        st.plotly_chart(
+            distribution_figure,
+            width="stretch",
+            key="session_load_donut",
+        )
+
+    with chart_columns[1]:
+        st.caption("Model score")
+        if metrics["mean_confidence"] is None:
+            st.info(
+                "Not available: this session uses rule-based estimates. "
+                "A trained model is required for a model score."
+            )
+        else:
+            confidence_figure = go.Figure(
+                go.Indicator(
+                    mode="gauge+number",
+                    value=metrics["mean_confidence"],
+                    number={"suffix": "%", "valueformat": ".1f"},
+                    title={"text": "Mean top-class probability"},
+                    gauge={
+                        "axis": {"range": [0, 100], "ticksuffix": "%"},
+                        "bar": {"color": "#5577bb"},
+                        "steps": [
+                            {"range": [0, 100], "color": "#e9edf3"},
+                        ],
+                    },
+                )
+            )
+            confidence_figure.update_layout(
+                height=300,
+                margin={"t": 50, "b": 12, "l": 30, "r": 30},
+            )
+            st.plotly_chart(
+                confidence_figure,
+                width="stretch",
+                key="session_confidence_gauge",
+            )
+            st.caption(
+                "Probability of the selected class; not calibrated and not a "
+                "measure of cognitive state."
+            )
+
+    timestamps = pd.to_datetime(
+        [float(record["timestamp"]) for record in records], unit="s"
     )
-    report_columns = st.columns([1, 1.5])
-    with report_columns[0]:
-        st.caption("Distribution of recorded load estimates")
-        st.bar_chart(distribution, horizontal=True)
-    with report_columns[1]:
+    load_values = [str(record.get("load_name", "Unknown")) for record in records]
+    load_figure = go.Figure(
+        go.Scatter(
+            x=timestamps,
+            y=load_values,
+            mode="lines+markers",
+            line={"shape": "hv", "color": "#5577bb"},
+            marker={"size": 6},
+            customdata=[
+                [record.get("confidence")] for record in records
+            ],
+            hovertemplate=(
+                "%{x|%H:%M:%S}<br>Estimate: %{y}"
+                "<br>Top-class probability: %{customdata[0]:.1f}%<extra></extra>"
+            ),
+            name="Load estimate",
+        )
+    )
+    load_figure.update_layout(
+        title="Load estimate over time",
+        height=320,
+        margin={"t": 55, "b": 35, "l": 45, "r": 20},
+        xaxis_title="Time",
+        yaxis={
+            "title": "Estimate",
+            "categoryorder": "array",
+            "categoryarray": ["Low", "Medium", "High", "Unknown"],
+        },
+        showlegend=False,
+    )
+    st.plotly_chart(load_figure, width="stretch", key="session_load_timeline")
+
+    signal_specs = [
+        ("ear_mean_avg", "Mean EAR", ".3f", 1.0, ""),
+        ("perclos", "PERCLOS", ".1f", 100.0, "%"),
+        ("blink_rate", "Blink rate", ".1f", 1.0, " /min"),
+        ("head_stability", "Head stability", ".3f", 1.0, ""),
+        ("face_quality_pct", "Face coverage", ".1f", 1.0, "%"),
+        ("confidence", "Top-class probability · uncalibrated", ".1f", 1.0, "%"),
+    ]
+    signal_figure = make_subplots(
+        rows=3,
+        cols=2,
+        subplot_titles=[title for _, title, *_ in signal_specs],
+        horizontal_spacing=0.12,
+        vertical_spacing=0.16,
+    )
+    plotted_signals = 0
+    for index, (field, title, hover_format, scale, suffix) in enumerate(signal_specs):
+        values = [
+            None if record.get(field) is None else float(record[field]) * scale
+            for record in records
+        ]
+        if not any(value is not None for value in values):
+            continue
+        row, column = divmod(index, 2)
+        signal_figure.add_trace(
+            go.Scatter(
+                x=timestamps,
+                y=values,
+                mode="lines+markers",
+                name=title,
+                connectgaps=False,
+                line={"width": 2},
+                marker={"size": 4},
+                hovertemplate=(
+                    f"%{{x|%H:%M:%S}}<br>{title}: "
+                    f"%{{y:{hover_format}}}{suffix}<extra></extra>"
+                ),
+            ),
+            row=row + 1,
+            col=column + 1,
+        )
+        plotted_signals += 1
+    if plotted_signals:
+        signal_figure.update_layout(
+            title="Facial-behavior and signal-quality trends",
+            height=650,
+            margin={"t": 70, "b": 35, "l": 45, "r": 20},
+            showlegend=False,
+        )
+        for axis_index in range(1, len(signal_specs) + 1):
+            signal_figure.update_xaxes(
+                title_text="Time",
+                row=(axis_index - 1) // 2 + 1,
+                col=(axis_index - 1) % 2 + 1,
+            )
+        st.plotly_chart(
+            signal_figure,
+            width="stretch",
+            key="session_signal_trends",
+        )
+
+    with st.expander("Interpretation and metric notes"):
         st.markdown(report)
 
     csv_data = pd.DataFrame(records).to_csv(index=False)
@@ -350,7 +519,8 @@ with live_tab:
 with report_tab:
     st.header("Session brief")
     st.caption(
-        "A concise summary of estimates recorded while **Record this session** was enabled."
+        "Load estimates and facial-behavior signal trends recorded while "
+        "**Record this session** was enabled."
     )
     render_session_brief()
 

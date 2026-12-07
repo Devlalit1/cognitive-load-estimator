@@ -78,6 +78,9 @@ def build_session_report(
         "mean_head_stability": average("head_stability"),
         "mean_face_quality_pct": average("face_quality_pct"),
         "mean_confidence": average("confidence"),
+        "confidence_sample_count": sum(
+            row.get("confidence") is not None for row in ordered
+        ),
         "prediction_methods": dict(prediction_methods),
     }
 
@@ -115,7 +118,7 @@ def build_session_report(
             f"- **PERCLOS:** {display((metrics['mean_perclos'] or 0.0) * 100.0, '%')}",
             f"- **Eye aspect ratio:** {display(metrics['mean_ear'], precision=3)}",
             f"- **Face detection coverage:** {display(metrics['mean_face_quality_pct'], '%')}",
-            f"- **Average model confidence:** {display(metrics['mean_confidence'], '%')}",
+            f"- **Mean top-class probability (not calibrated):** {display(metrics['mean_confidence'], '%')}",
             "",
             "## Brief interpretation",
             recommendations.get(most_common, recommendations["Unknown"]),

@@ -86,13 +86,14 @@ Open `notebooks/analysis.ipynb` and follow the cells.
 streamlit run src/dashboard.py
 ```
 
-The dashboard records one aggregated 30-second feature row at a time. Use
-**Record this session** to capture estimates. The **Session brief** tab shows
-the load distribution, dominant estimate, high-load share, signal averages,
-face-detection coverage, and a short interpretation. Download the brief as
-Markdown and the recorded estimates as CSV, or save the CSV under
-`data/sessions/`. Add a matching NASA-TLX label file under `data/labels/`
-before training:
+The dashboard records a rolling 30-second feature estimate about once per
+second. Use **Record this session** to capture estimates. The **Session brief**
+shows load distribution and timeline charts, a model-score gauge when a trained
+model is available, and separate trends for EAR, PERCLOS, blink rate, head
+stability, and face coverage. The score is a top-class probability, not a
+calibrated measure of mental state. Download the brief as Markdown and the
+recorded estimates as CSV, or save the CSV under `data/sessions/`. Add a
+matching NASA-TLX label file under `data/labels/` before training:
 
 ```bash
 python src/model.py --train
