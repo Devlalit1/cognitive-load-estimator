@@ -90,10 +90,12 @@ The dashboard records a rolling 30-second feature estimate about once per
 second. Use **Record this session** to capture estimates. The **Session brief**
 shows load distribution and timeline charts, a model-score gauge when a trained
 model is available, and separate trends for EAR, PERCLOS, blink rate, head
-stability, and face coverage. The score is a top-class probability, not a
-calibrated measure of mental state. Download the brief as Markdown and the
-recorded estimates as CSV, or save the CSV under `data/sessions/`. Add a
-matching NASA-TLX label file under `data/labels/` before training:
+stability, and face coverage. The live monitor also shows a speedometer: model
+top-class probability when available, otherwise face-signal quality. Signal
+quality is not prediction confidence. Model probabilities are not calibrated
+measures of mental state. Download the brief as Markdown and the recorded
+estimates as CSV, or save the CSV under `data/sessions/`. Add a matching
+NASA-TLX label file under `data/labels/` before training:
 
 ```bash
 python src/model.py --train

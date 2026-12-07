@@ -162,6 +162,7 @@ def render_live_monitor() -> None:
 
     if st.session_state["history"]:
         render_live_metrics(st.empty(), st.container())
+        render_live_speedometer(st.container())
 
 
 @st.fragment(run_every=1.0)
@@ -225,6 +226,59 @@ def render_live_metrics(live_load: Any, metric_row: Any) -> None:
         columns[1].metric("PERCLOS", f"{float(latest['perclos']) * 100:.1f}%")
         columns[2].metric("Mean EAR", f"{float(latest['ear_mean_avg']):.3f}")
         columns[3].metric("Face coverage", f"{float(latest['face_quality_pct']):.0f}%")
+
+
+def make_speedometer(value: float, title: str) -> go.Figure:
+    figure = go.Figure(
+        go.Indicator(
+            mode="gauge+number",
+            value=max(0.0, min(100.0, value)),
+            number={"suffix": "%", "valueformat": ".0f"},
+            title={"text": title},
+            gauge={
+                "shape": "angular",
+                "axis": {"range": [0, 100], "ticksuffix": "%"},
+                "bar": {"color": "#5577bb"},
+                "steps": [{"range": [0, 100], "color": "#e9edf3"}],
+                "threshold": {
+                    "line": {"color": "#29384f", "width": 4},
+                    "thickness": 0.8,
+                    "value": max(0.0, min(100.0, value)),
+                },
+            },
+        )
+    )
+    figure.update_layout(
+        height=250,
+        margin={"t": 55, "b": 10, "l": 25, "r": 25},
+    )
+    return figure
+
+
+def render_live_speedometer(container: Any) -> None:
+    history = st.session_state["history"]
+    if not history:
+        return
+
+    latest = history[-1]
+    confidence = latest.get("confidence")
+    if confidence is not None:
+        title = "Model score · top-class probability"
+        value = float(confidence)
+        caption = "Uncalibrated model probability; not a measure of cognitive state."
+    else:
+        title = "Face signal quality"
+        value = float(latest["face_quality_pct"])
+        caption = (
+            "Share of recent frames with a detected face. This is signal quality, "
+            "not prediction confidence."
+        )
+    container.plotly_chart(
+        make_speedometer(value, title),
+        width="stretch",
+        key="live_estimate_speedometer",
+    )
+    container.caption(caption)
 
 
 def render_live_trends(trend_container: Any) -> None:
@@ -329,34 +383,27 @@ def render_session_brief() -> None:
         )
 
     with chart_columns[1]:
-        st.caption("Model score")
         if metrics["mean_confidence"] is None:
-            st.info(
-                "Not available: this session uses rule-based estimates. "
-                "A trained model is required for a model score."
-            )
-        else:
-            confidence_figure = go.Figure(
-                go.Indicator(
-                    mode="gauge+number",
-                    value=metrics["mean_confidence"],
-                    number={"suffix": "%", "valueformat": ".1f"},
-                    title={"text": "Mean top-class probability"},
-                    gauge={
-                        "axis": {"range": [0, 100], "ticksuffix": "%"},
-                        "bar": {"color": "#5577bb"},
-                        "steps": [
-                            {"range": [0, 100], "color": "#e9edf3"},
-                        ],
-                    },
+            value = metrics["mean_face_quality_pct"]
+            if value is None:
+                st.info("No face-detection quality measurements are available.")
+            else:
+                st.plotly_chart(
+                    make_speedometer(value, "Mean face signal quality"),
+                    width="stretch",
+                    key="session_signal_quality_gauge",
                 )
-            )
-            confidence_figure.update_layout(
-                height=300,
-                margin={"t": 50, "b": 12, "l": 30, "r": 30},
-            )
+                st.caption(
+                    "Share of recent frames with a detected face; this is signal "
+                    "quality, not prediction confidence. A trained model is needed "
+                    "for a model-score gauge."
+                )
+        else:
             st.plotly_chart(
-                confidence_figure,
+                make_speedometer(
+                    metrics["mean_confidence"],
+                    "Mean top-class probability",
+                ),
                 width="stretch",
                 key="session_confidence_gauge",
             )
